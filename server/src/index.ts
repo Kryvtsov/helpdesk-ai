@@ -1,5 +1,6 @@
 import cors from "cors";
 import express from "express";
+import { prisma } from "./db.ts";
 
 const app = express();
 const port = process.env.PORT ?? 3001;
@@ -7,8 +8,9 @@ const port = process.env.PORT ?? 3001;
 app.use(cors({ origin: process.env.CLIENT_ORIGIN ?? "http://localhost:5173" }));
 app.use(express.json());
 
-app.get("/api/health", (_req, res) => {
-  res.json({ status: "ok" });
+app.get("/api/health", async (_req, res) => {
+  await prisma.$queryRaw`SELECT 1`;
+  res.json({ status: "ok", database: "connected" });
 });
 
 app.listen(port, () => {
