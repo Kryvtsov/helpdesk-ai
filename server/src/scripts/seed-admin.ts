@@ -1,4 +1,5 @@
 import { hashPassword } from "better-auth/crypto";
+import { Role } from "../generated/prisma/client.ts";
 import { prisma } from "../db.ts";
 
 const email = process.env.ADMIN_EMAIL;
@@ -17,7 +18,7 @@ if (existing) {
 }
 
 const user = await prisma.user.create({
-  data: { id: crypto.randomUUID(), email, name, emailVerified: true },
+  data: { id: crypto.randomUUID(), email, name, emailVerified: true, role: Role.admin },
 });
 
 await prisma.account.create({
