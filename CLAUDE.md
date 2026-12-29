@@ -12,7 +12,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 An AI-powered ticket management system: receives support emails, auto-classifies and summarizes them, drafts AI-suggested replies grounded in a knowledge base, and gives agents a dashboard to manage tickets. See `project-scope.md` for full feature/domain scope (ticket statuses, categories, user roles) and `implementation-plan.md` for the phased build-out (auth → user management → ticket CRUD → AI features → email integration → dashboard).
 
-**Current state:** early scaffold only — client and server boilerplate exist, but there is no database schema, no Prisma setup, no routes beyond `/api/health`, and no UI beyond the default Vite template. Consult `implementation-plan.md` to see what phase is next before assuming functionality exists.
+**Current state:** phases 1–2 (setup, authentication) are built: PostgreSQL + Prisma, Better Auth email/password login with database sessions, a login page, and protected client routes. Phase 3 (user management) is next: there are no user-management, ticket, AI, or email features yet, and the home page is a placeholder. The checkboxes in `implementation-plan.md` are not kept up to date, so check the code before assuming something is or isn't done.
 
 ## Architecture
 
@@ -21,13 +21,13 @@ Bun workspace monorepo with two packages:
 - `client/` — React 19 + TypeScript, built with Vite. Dev server runs at `http://localhost:5173` and proxies `/api/*` to the server (see `client/vite.config.ts`).
 - `server/` — Express 5 + TypeScript, run directly on Bun (no separate transpile step in dev). Entry point: `server/src/index.ts`. Listens on `PORT` (default 3001), CORS-restricted to `CLIENT_ORIGIN` (default `http://localhost:5173`).
 
-Per `tech-stack.md`, the intended full stack (not all present yet) is:
+Stack (see `tech-stack.md`):
 
-- **Auth:** database-backed sessions (not JWT)
-- **Database:** PostgreSQL via Prisma ORM
-- **AI:** Claude API (Anthropic) for classification, summaries, and suggested replies
-- **Email:** SendGrid or Mailgun for outbound replies and inbound webhooks
-- **Deployment:** Docker + a cloud provider
+- **Auth (in place):** Better Auth with database-backed sessions (not JWT)
+- **Database (in place):** PostgreSQL via Prisma 7 with the `@prisma/adapter-pg` driver adapter
+- **AI (planned):** Claude API (Anthropic) for classification, summaries, and suggested replies
+- **Email (planned):** SendGrid or Mailgun for outbound replies and inbound webhooks
+- **Deployment (planned):** Docker + a cloud provider
 
 Env vars are per-package `.env` files (see `server/.env.example`), not a root `.env`.
 
@@ -40,14 +40,70 @@ Env vars are per-package `.env` files (see `server/.env.example`), not a root `.
 
 ### Client
 
-- Entry: `client/src/main.tsx` → `client/src/App.tsx`. Currently just the Vite/React starter (renders a heading and pings `/api/health`).
+- Entry: `client/src/main.tsx` (`BrowserRouter`) → `client/src/App.tsx` (routes). Pages live in `src/pages/`.
+- Authenticated pages go inside the `ProtectedLayout` route (see Authentication).
+- UI: Tailwind v4 (configured in `src/index.css`, no config file) and shadcn/ui components in `src/components/ui/`, built on Base UI rather than Radix. Prefer these components and the theme tokens (`text-foreground`, `bg-muted`, …) over hand-styled elements. `src/index.css` also holds global rules for pointer cursors and Chrome autofill.
+- Forms: `react-hook-form` + `zod` via `zodResolver`; see `src/pages/LoginPage.tsx` for the pattern.
+- `@/` is an alias for `client/src/`, defined in both the tsconfigs and `vite.config.ts`.
 - Linting is via `oxlint` (`client/.oxlintrc.json`), not ESLint — it enables the `react`, `typescript`, and `oxc` plugins with `react/rules-of-hooks` as an error.
-- No routing, state management, or component library is wired up yet, despite `tech-stack.md` calling for React Router and Tailwind — add them when the corresponding implementation-plan phase is reached.
 
 ### Server
 
-- Entry: `server/src/index.ts`. Currently just Express + `cors` + a JSON body parser and a single `/api/health` route.
-- No database client, ORM, auth middleware, or additional routes exist yet — `tech-stack.md` specifies Prisma/PostgreSQL and session-based auth, but neither is set up.
+- Entry: `server/src/index.ts`. Routes: `/api/auth/*` (Better Auth) and `/api/health` (also checks the database). The Better Auth handler must stay mounted **before** `express.json()`.
+- `src/db.ts` exports the shared `prisma` client. The generated client is in `src/generated/prisma` — import from there, not `@prisma/client`.
+
+## Authentication
+
+Better Auth with email/password only, and sessions stored in PostgreSQL. There is no OAuth, email verification, password reset, or 2FA.
+
+**Request flow:** browser → same-origin `/api/auth/*` → Vite proxy → Express → Better Auth handler → Prisma. The session is an `httpOnly`, `SameSite=Lax` cookie, so client code never handles tokens.
+
+### Server side
+
+- `server/src/auth.ts` — the Better Auth config. `trustedOrigins` comes from `CLIENT_ORIGIN`; auth requests from other origins are rejected.
+- `server/src/index.ts` — mounts the handler at `/api/auth/{*any}`. It must stay **before** `express.json()`, or auth requests hang. CORS uses `credentials: true`.
+- `server/src/middleware/requireAuth.ts` — returns 401 `{ error: "Unauthorized" }` without a session, otherwise sets `req.session` (`{ user, session }`). No route uses it yet; add it to every new protected route:
+
+  ```ts
+  app.get("/api/tickets", requireAuth, handler); // role: req.session?.user.role
+  ```
+
+- Tables: `user`, `session`, `account` (password hashes, `providerId: "credential"`), `verification`. Don't rename their columns; Better Auth expects them.
+- Settings not overridden in `auth.ts` use Better Auth's defaults, including 7-day sessions (renewed at most once a day while in use), 8–128 character passwords, and rate limiting in production only.
+
+### Roles
+
+- `user.role` is the Prisma enum `Role`: `admin` or `agent`, defaulting to `agent` in Better Auth. The database column has no default, so direct Prisma inserts must set it.
+- It is declared with `input: false`, so clients can't set it. If roles change, update `schema.prisma`, `server/src/auth.ts`, and `client/src/lib/auth-client.ts` together.
+- Nothing enforces roles yet. Admin-only routes need a server-side check (403); hiding UI on the client is not enough.
+
+### Creating users
+
+Public sign-up is off (`disableSignUp: true`), which also blocks `auth.api.signUpEmail`. The only way to create a user today is `bun run db:seed-admin`, which reads `ADMIN_EMAIL`, `ADMIN_PASSWORD`, and `ADMIN_NAME`, and exits with an error if the email already exists.
+
+`server/src/scripts/seed-admin.ts` is the pattern for creating users in code: one `user` row plus one `account` row with `providerId: "credential"`, `accountId` equal to the user's id, and a password hashed with `hashPassword` from `better-auth/crypto`. Store emails in **lowercase**, because sign-in lowercases the email before looking it up. The seed script does not do this itself, so use a lowercase `ADMIN_EMAIL`.
+
+### Client side
+
+- `client/src/lib/auth-client.ts` exports `useSession`, `signIn`, and `signOut`. It sets no `baseURL`, so requests stay same-origin.
+- `signIn.email()` and `signOut()` return `{ error }` for server errors but can throw on network failure, so handle both (see `LoginPage.tsx`).
+- `ProtectedLayout.tsx` shows a loading state, redirects to `/login` without a session, and otherwise renders `NavBar` and the page. This is for UX only; the server must still protect its data.
+- `LoginPage.tsx` always goes to `/` after sign-in. `ProtectedLayout` passes the original location in `state.from`, but it isn't used yet.
+
+### Environment variables (`server/.env`)
+
+- `BETTER_AUTH_SECRET` — required; generate with `openssl rand -base64 32`. Never commit it.
+- `BETTER_AUTH_URL` — the server's URL (`http://localhost:3001` in dev).
+- `CLIENT_ORIGIN` — the client's URL, used for both CORS and `trustedOrigins`.
+- `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_NAME` — used only by the seed script.
+
+### Versions and troubleshooting
+
+- Keep `better-auth` (client and server) and `@better-auth/prisma-adapter` on the same version, and upgrade them together. A 1.7.1 / 1.7.25 mix made every login fail with "Invalid email or password" despite correct credentials.
+- `account.issuer` is a leftover from 1.7.0–1.7.2. It is optional and unused: don't write to it or make it required.
+- Restart the dev server after upgrading packages; hot reload does not pick them up.
+- For a 401 on login, check the server log: the API gives the same message for every cause, but the log says "User not found", "Password not found", or "Invalid password".
+- Better Auth skills are in `.claude/skills/` (best practices, security, email/password, organizations, 2FA).
 
 ## Commands
 
@@ -75,6 +131,11 @@ Server-only (`cd server`):
 ```bash
 bun run typecheck  # tsc --noEmit
 bun run start      # run built dist/index.js
+
+bun run db:migrate --name <name>  # create and apply a migration (dev)
+bun run db:generate               # regenerate the Prisma client
+bun run db:studio                 # browse the database
+bun run db:seed-admin             # create the initial admin user
 ```
 
 No test suite is configured yet in either package.

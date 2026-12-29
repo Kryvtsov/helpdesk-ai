@@ -27,9 +27,6 @@ await prisma.account.create({
     userId: user.id,
     accountId: user.id,
     providerId: "credential",
-    // Better Auth requires accounts without their own issuer (password/credential
-    // accounts) to be tagged "local:<providerId>" so sign-in can match them.
-    issuer: "local:credential",
     password: await hashPassword(password),
   },
 });

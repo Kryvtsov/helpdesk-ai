@@ -51,7 +51,8 @@ model Account {
   id                    String    @id
   accountId             String
   providerId            String
-  issuer                String
+  // Unused since Better Auth 1.7.3; kept optional for rows created before then.
+  issuer                String?
   userId                String
   user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   accessToken           String?
