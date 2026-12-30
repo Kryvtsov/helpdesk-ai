@@ -1,9 +1,9 @@
 import { useState } from 'react'
-import { Link, useNavigate } from 'react-router'
+import { Link, NavLink, useNavigate } from 'react-router'
 import { signOut } from '../lib/auth-client.ts'
 
 type NavBarProps = {
-  user: { name: string; email: string }
+  user: { name: string; email: string; role?: string | null }
 }
 
 export default function NavBar({ user }: NavBarProps) {
@@ -19,9 +19,19 @@ export default function NavBar({ user }: NavBarProps) {
   return (
     <header className="border-b bg-white">
       <nav className="flex h-14 items-center justify-between px-6">
-        <Link to="/" className="font-bold text-foreground">
-          Helpdesk
-        </Link>
+        <div className="flex items-center gap-6">
+          <Link to="/" className="font-bold text-foreground">
+            Helpdesk
+          </Link>
+          {user.role === 'admin' && (
+            <NavLink
+              to="/users"
+              className="text-sm font-medium text-muted-foreground hover:text-foreground aria-[current=page]:text-foreground"
+            >
+              Users
+            </NavLink>
+          )}
+        </div>
         <div className="flex items-center gap-4">
           <span className="text-sm text-muted-foreground" title={user.email}>
             {user.name}

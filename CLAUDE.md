@@ -12,7 +12,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 An AI-powered ticket management system: receives support emails, auto-classifies and summarizes them, drafts AI-suggested replies grounded in a knowledge base, and gives agents a dashboard to manage tickets. See `project-scope.md` for full feature/domain scope (ticket statuses, categories, user roles) and `implementation-plan.md` for the phased build-out (auth → user management → ticket CRUD → AI features → email integration → dashboard).
 
-**Current state:** phases 1–2 (setup, authentication) are built: PostgreSQL + Prisma, Better Auth email/password login with database sessions, a login page, and protected client routes. Phase 3 (user management) is next: there are no user-management, ticket, AI, or email features yet, and the home page is a placeholder. The checkboxes in `implementation-plan.md` are not kept up to date, so check the code before assuming something is or isn't done.
+**Current state:** phases 1–2 (setup, authentication) are built: PostgreSQL + Prisma, Better Auth email/password login with database sessions, a login page, and protected client routes. Phase 3 (user management) has only started: `/users` is an admin-only page with just a heading, with no user API behind it. There are no ticket, AI, or email features yet, and the home page is a placeholder. The checkboxes in `implementation-plan.md` are not kept up to date, so check the code before assuming something is or isn't done.
 
 ## Architecture
 
@@ -34,14 +34,15 @@ Env vars are per-package `.env` files (see `server/.env.example`), not a root `.
 ### TypeScript configuration
 
 - `server/tsconfig.json` runs in `strict` mode with `noUncheckedIndexedAccess` and `noImplicitOverride` — indexed array/object access is typed possibly-`undefined`, so guard before use.
-- `client/tsconfig.app.json` targets ES2023/DOM, uses `verbatimModuleSyntax` (type-only imports must use `import type`) and `erasableSyntaxOnly`, and enforces `noUnusedLocals`/`noUnusedParameters`.
+- `client/tsconfig.app.json` runs in `strict` mode, targets ES2023/DOM, uses `verbatimModuleSyntax` (type-only imports must use `import type`) and `erasableSyntaxOnly`, and enforces `noUnusedLocals`/`noUnusedParameters`.
+- The client uses TypeScript 6 and the server 5.9. Keep `strict` explicit in the client config: it is off by default before 6.0, and without it Better Auth's session type becomes `never` (`Property 'user' does not exist on type 'never'`) in editors that use the older version.
 - Both packages use `moduleResolution: bundler` and allow importing `.ts` extensions directly.
 - Neither `tsc` build ever emits JS for the client (`noEmit: true`) — Vite/Bun handle transpilation; `tsc` is purely a type checker there.
 
 ### Client
 
 - Entry: `client/src/main.tsx` (`BrowserRouter`) → `client/src/App.tsx` (routes). Pages live in `src/pages/`.
-- Authenticated pages go inside the `ProtectedLayout` route (see Authentication).
+- Authenticated pages go inside the `ProtectedLayout` route, and admin-only pages inside the `AdminRoute` route nested in it (see Authentication).
 - UI: Tailwind v4 (configured in `src/index.css`, no config file) and shadcn/ui components in `src/components/ui/`, built on Base UI rather than Radix. Prefer these components and the theme tokens (`text-foreground`, `bg-muted`, …) over hand-styled elements. `src/index.css` also holds global rules for pointer cursors and Chrome autofill.
 - Forms: `react-hook-form` + `zod` via `zodResolver`; see `src/pages/LoginPage.tsx` for the pattern.
 - `@/` is an alias for `client/src/`, defined in both the tsconfigs and `vite.config.ts`.
@@ -75,11 +76,11 @@ Better Auth with email/password only, and sessions stored in PostgreSQL. There i
 
 - `user.role` is the Prisma enum `Role`: `admin` or `agent`, defaulting to `agent` in Better Auth. The database column has no default, so direct Prisma inserts must set it.
 - It is declared with `input: false`, so clients can't set it. If roles change, update `schema.prisma`, `server/src/auth.ts`, and `client/src/lib/auth-client.ts` together.
-- Nothing enforces roles yet. Admin-only routes need a server-side check (403); hiding UI on the client is not enough.
+- Roles are enforced only in the client so far (`AdminRoute`, and the admin-only "Users" link in `NavBar`). The server has no role check yet: admin-only API routes need one (403), because hiding UI on the client is not enough.
 
 ### Creating users
 
-Public sign-up is off (`disableSignUp: true`), which also blocks `auth.api.signUpEmail`. The only way to create a user today is `bun run db:seed-admin`, which reads `ADMIN_EMAIL`, `ADMIN_PASSWORD`, and `ADMIN_NAME`, and exits with an error if the email already exists.
+Public sign-up is off (`disableSignUp: true`), which also blocks `auth.api.signUpEmail`. The only built-in way to create a user today is `bun run db:seed-admin` (admins only; there is no script for agents), which reads `ADMIN_EMAIL`, `ADMIN_PASSWORD`, and `ADMIN_NAME`, and exits with an error if the email already exists.
 
 `server/src/scripts/seed-admin.ts` is the pattern for creating users in code: one `user` row plus one `account` row with `providerId: "credential"`, `accountId` equal to the user's id, and a password hashed with `hashPassword` from `better-auth/crypto`. Store emails in **lowercase**, because sign-in lowercases the email before looking it up. The seed script does not do this itself, so use a lowercase `ADMIN_EMAIL`.
 
@@ -88,6 +89,7 @@ Public sign-up is off (`disableSignUp: true`), which also blocks `auth.api.signU
 - `client/src/lib/auth-client.ts` exports `useSession`, `signIn`, and `signOut`. It sets no `baseURL`, so requests stay same-origin.
 - `signIn.email()` and `signOut()` return `{ error }` for server errors but can throw on network failure, so handle both (see `LoginPage.tsx`).
 - `ProtectedLayout.tsx` shows a loading state, redirects to `/login` without a session, and otherwise renders `NavBar` and the page. This is for UX only; the server must still protect its data.
+- `AdminRoute.tsx` redirects non-admins to `/`. It must be nested inside `ProtectedLayout`, which handles the loading and signed-out states.
 - `LoginPage.tsx` always goes to `/` after sign-in. `ProtectedLayout` passes the original location in `state.from`, but it isn't used yet.
 
 ### Environment variables (`server/.env`)
