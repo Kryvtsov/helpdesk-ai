@@ -29,7 +29,7 @@ Stack (see `tech-stack.md`):
 - **Email (planned):** SendGrid or Mailgun for outbound replies and inbound webhooks
 - **Deployment (planned):** Docker + a cloud provider
 
-The repo root also holds the Playwright setup: `playwright.config.ts`, `e2e/`, and a `tsconfig.json` that covers only those (see End-to-end testing).
+The repo root also holds the Playwright setup: `playwright.config.ts`, `e2e/`, and a `tsconfig.json` that covers only those.
 
 Env vars are per-package `.env` files (see `server/.env.example`), not a root `.env`. Tests use `server/.env.test`.
 
@@ -147,25 +147,14 @@ bun run db:studio                 # browse the database
 bun run db:seed-admin             # create the initial admin user
 ```
 
-End-to-end tests (from the repo root):
-
-```bash
-bunx playwright install chromium                # once per machine
-cp server/.env.test.example server/.env.test    # once per checkout
-
-bun run test:e2e           # run all tests headless
-bun run test:e2e:ui        # Playwright UI mode
-bun run test:e2e:report    # open the last HTML report
-```
-
 ## End-to-end testing
 
-Playwright is configured in `playwright.config.ts`; tests go in `e2e/` as `*.spec.ts`. There are no tests yet, and no unit test setup.
+Always use the `e2e-test-writer` agent to write, extend, or fix Playwright tests, instead of writing them in the main conversation. This is a standing request to use that agent, so there is no need to ask first.
 
-- Playwright starts its own server (port 3101) and client (port 5273), so the dev servers can keep running. It never reuses servers that are already running.
-- Settings come from `server/.env.test` (gitignored). `playwright.config.ts` passes them to the server explicitly, so they win over `server/.env`.
-- Tests use a separate database, `helpdesk_test`. Before each run, `server/src/scripts/prepare-test-db.ts` creates it if missing, applies migrations, empties every table, and creates the admin from `ADMIN_EMAIL` / `ADMIN_PASSWORD`. It refuses to run unless the database name ends in `_test`.
-- That preparation runs in the server's `webServer` command, not in `globalSetup`, because Playwright starts web servers first.
-- Only an admin is created. Tests for the agent role must add their own user (see Creating users).
-- The database is reset once per run, not between tests, and tests run one at a time (`workers: 1`).
-- Sign-in rate limiting is off on the test server, because it only applies in production.
+- Tell it which feature or flow to cover, which roles matter, and any behavior that isn't clear from the code. It starts without the conversation's context.
+- Use it after building or changing a user-facing flow when the user asks for tests. Don't add tests nobody asked for.
+- Run one at a time: test runs share ports and a database.
+- It doesn't change application code. If it reports a bug, tell the user, fix the bug in the main conversation if they want that, then run the tests again.
+- Pass on its actual test results, including failures and anything it left untested.
+
+To only run the existing tests, use `bun run test:e2e` from the repo root; no agent is needed. Setup steps, test database details, and test conventions are in `.claude/agents/e2e-test-writer.md`. Keep them there rather than in this file.
