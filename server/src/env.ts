@@ -1,5 +1,5 @@
 // Validated settings, checked once at startup so a misconfigured server never starts.
-const isProduction = process.env.NODE_ENV === "production";
+export const isProduction = process.env.NODE_ENV === "production";
 
 const secret = process.env.BETTER_AUTH_SECRET;
 if (!secret || secret.length < 32) {

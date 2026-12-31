@@ -12,13 +12,13 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 An AI-powered ticket management system: receives support emails, auto-classifies and summarizes them, drafts AI-suggested replies grounded in a knowledge base, and gives agents a dashboard to manage tickets. See `project-scope.md` for full feature/domain scope (ticket statuses, categories, user roles) and `implementation-plan.md` for the phased build-out (auth → user management → ticket CRUD → AI features → email integration → dashboard).
 
-**Current state:** phases 1–2 (setup, authentication) are built: PostgreSQL + Prisma, Better Auth email/password login with database sessions, a login page, and protected client routes. Phase 3 (user management) has only started: `/users` is an admin-only page with just a heading, with no user API behind it. There are no ticket, AI, or email features yet, and the home page is a placeholder. The checkboxes in `implementation-plan.md` are not kept up to date, so check the code before assuming something is or isn't done.
+**Current state:** phases 1–2 (setup, authentication) are built: PostgreSQL + Prisma, Better Auth email/password login with database sessions, a login page, and protected client routes. Phase 3 (user management) has only started: `/users` is an admin-only page with just a heading, with no user API behind it. There are no ticket, AI, or email features yet, and the home page is a placeholder. Playwright is configured, but no tests are written. The checkboxes in `implementation-plan.md` are not kept up to date, so check the code before assuming something is or isn't done.
 
 ## Architecture
 
 Bun workspace monorepo with two packages:
 
-- `client/` — React 19 + TypeScript, built with Vite. Dev server runs at `http://localhost:5173` and proxies `/api/*` to the server (see `client/vite.config.ts`).
+- `client/` — React 19 + TypeScript, built with Vite. Dev server runs at `http://localhost:5173` and proxies `/api/*` to the server, or to `API_PROXY_TARGET` if set (see `client/vite.config.ts`).
 - `server/` — Express 5 + TypeScript, run directly on Bun (no separate transpile step in dev). Entry point: `server/src/index.ts`. Listens on `PORT` (default 3001), CORS-restricted to `CLIENT_ORIGIN` (default `http://localhost:5173`).
 
 Stack (see `tech-stack.md`):
@@ -29,7 +29,9 @@ Stack (see `tech-stack.md`):
 - **Email (planned):** SendGrid or Mailgun for outbound replies and inbound webhooks
 - **Deployment (planned):** Docker + a cloud provider
 
-Env vars are per-package `.env` files (see `server/.env.example`), not a root `.env`.
+The repo root also holds the Playwright setup: `playwright.config.ts`, `e2e/`, and a `tsconfig.json` that covers only those (see End-to-end testing).
+
+Env vars are per-package `.env` files (see `server/.env.example`), not a root `.env`. Tests use `server/.env.test`.
 
 ### TypeScript configuration
 
@@ -51,7 +53,7 @@ Env vars are per-package `.env` files (see `server/.env.example`), not a root `.
 ### Server
 
 - Entry: `server/src/index.ts`. Routes: `/api/auth/*` (Better Auth) and `/api/health` (also checks the database). The Better Auth handler must stay mounted **before** `express.json()`.
-- `src/env.ts` validates settings at startup and throws if they are unsafe. Import `CLIENT_ORIGIN` and `BETTER_AUTH_SECRET` from it instead of reading `process.env`.
+- `src/env.ts` validates settings at startup and throws if they are unsafe. Import `CLIENT_ORIGIN`, `BETTER_AUTH_SECRET`, and `isProduction` from it instead of reading `process.env`.
 - `src/middleware/errorHandler.ts` turns errors into generic JSON without stack traces. Keep it registered after all routes.
 - `src/db.ts` exports the shared `prisma` client. The generated client is in `src/generated/prisma` — import from there, not `@prisma/client`.
 
@@ -73,7 +75,7 @@ Better Auth with email/password only, and sessions stored in PostgreSQL. There i
 
 - Tables: `user`, `session`, `account` (password hashes, `providerId: "credential"`), `verification`. Don't rename their columns; Better Auth expects them.
 - Settings not overridden in `auth.ts` use Better Auth's defaults, including 7-day sessions (renewed at most once a day while in use), and 8–128 character passwords.
-- Rate limiting is on in every environment (sign-in: 3 attempts per 10 seconds per IP, kept in memory). The IP comes from the `x-client-ip` header, which `index.ts` always overwrites with `req.ip` so clients can't spoof it. Behind a reverse proxy, set Express's `trust proxy` to match it, or all users share one limit.
+- Rate limiting is on only when `NODE_ENV` is `production`, which `bun run start` sets (sign-in: 3 attempts per 10 seconds per IP, kept in memory). The IP comes from the `x-client-ip` header, which `index.ts` always overwrites with `req.ip` so clients can't spoof it. Behind a reverse proxy, set Express's `trust proxy` to match it, or all users share one limit.
 
 ### Roles
 
@@ -145,4 +147,25 @@ bun run db:studio                 # browse the database
 bun run db:seed-admin             # create the initial admin user
 ```
 
-No test suite is configured yet in either package.
+End-to-end tests (from the repo root):
+
+```bash
+bunx playwright install chromium                # once per machine
+cp server/.env.test.example server/.env.test    # once per checkout
+
+bun run test:e2e           # run all tests headless
+bun run test:e2e:ui        # Playwright UI mode
+bun run test:e2e:report    # open the last HTML report
+```
+
+## End-to-end testing
+
+Playwright is configured in `playwright.config.ts`; tests go in `e2e/` as `*.spec.ts`. There are no tests yet, and no unit test setup.
+
+- Playwright starts its own server (port 3101) and client (port 5273), so the dev servers can keep running. It never reuses servers that are already running.
+- Settings come from `server/.env.test` (gitignored). `playwright.config.ts` passes them to the server explicitly, so they win over `server/.env`.
+- Tests use a separate database, `helpdesk_test`. Before each run, `server/src/scripts/prepare-test-db.ts` creates it if missing, applies migrations, empties every table, and creates the admin from `ADMIN_EMAIL` / `ADMIN_PASSWORD`. It refuses to run unless the database name ends in `_test`.
+- That preparation runs in the server's `webServer` command, not in `globalSetup`, because Playwright starts web servers first.
+- Only an admin is created. Tests for the agent role must add their own user (see Creating users).
+- The database is reset once per run, not between tests, and tests run one at a time (`workers: 1`).
+- Sign-in rate limiting is off on the test server, because it only applies in production.
