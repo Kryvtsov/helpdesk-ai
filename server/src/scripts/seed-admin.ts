@@ -2,12 +2,17 @@ import { hashPassword } from "better-auth/crypto";
 import { Role } from "../generated/prisma/client.ts";
 import { prisma } from "../db.ts";
 
-const email = process.env.ADMIN_EMAIL;
+const email = process.env.ADMIN_EMAIL?.trim().toLowerCase(); // sign-in looks up lowercase emails
 const password = process.env.ADMIN_PASSWORD;
 const name = process.env.ADMIN_NAME ?? "Admin";
 
 if (!email || !password) {
   console.error("ADMIN_EMAIL and ADMIN_PASSWORD env vars are required.");
+  process.exit(1);
+}
+
+if (password.length < 12 || password.length > 128) {
+  console.error("ADMIN_PASSWORD must be 12-128 characters.");
   process.exit(1);
 }
 
@@ -27,9 +32,6 @@ await prisma.account.create({
     userId: user.id,
     accountId: user.id,
     providerId: "credential",
-    // Better Auth requires accounts without their own issuer (password/credential
-    // accounts) to be tagged "local:<providerId>" so sign-in can match them.
-    issuer: "local:credential",
     password: await hashPassword(password),
   },
 });

@@ -1,6 +1,14 @@
 node_modules
 dist
-.env
+.env*
+!.env.example
+!.env.test.example
 *.log
 .DS_Store
 .idea
+
+# Playwright
+/e2e/test-results/
+/e2e/playwright-report/
+/blob-report/
+/e2e/.auth/
