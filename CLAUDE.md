@@ -12,7 +12,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 An AI-powered ticket management system: receives support emails, auto-classifies and summarizes them, drafts AI-suggested replies grounded in a knowledge base, and gives agents a dashboard to manage tickets. See `project-scope.md` for full feature/domain scope (ticket statuses, categories, user roles) and `implementation-plan.md` for the phased build-out (auth → user management → ticket CRUD → AI features → email integration → dashboard).
 
-**Current state:** phases 1–2 (setup, authentication) are built: PostgreSQL + Prisma, Better Auth email/password login with database sessions, a login page, and protected client routes. Phase 3 (user management) has only started: `/users` is an admin-only page with just a heading, with no user API behind it. There are no ticket, AI, or email features yet, and the home page is a placeholder. Playwright is configured, but no tests are written. The checkboxes in `implementation-plan.md` are not kept up to date, so check the code before assuming something is or isn't done.
+**Current state:** phases 1–2 (setup, authentication) are built: PostgreSQL + Prisma, Better Auth email/password login with database sessions, a login page, and protected client routes. Phase 3 (user management) has only started: `/users` is an admin-only page with just a heading, with no user API behind it. There are no ticket, AI, or email features yet, and the home page is a placeholder. Playwright e2e tests cover authentication and role-based access; there are no unit tests. The checkboxes in `implementation-plan.md` are not kept up to date, so check the code before assuming something is or isn't done.
 
 ## Architecture
 
@@ -94,6 +94,7 @@ Public sign-up is off (`disableSignUp: true`), which also blocks `auth.api.signU
 
 - `client/src/lib/auth-client.ts` exports `useSession`, `signIn`, and `signOut`. It sets no `baseURL`, so requests stay same-origin.
 - `signIn.email()` and `signOut()` return `{ error }` for server errors but can throw on network failure, so handle both (see `LoginPage.tsx` and `NavBar.tsx`).
+- `signOut` is a wrapper: always import it from this file rather than calling `authClient.signOut()`. After a successful sign-out it clears the `useSession` data through Better Auth's `$store`. Without that, the old session stays until the next `get-session` succeeds, and `LoginPage` redirects back to `/`. Re-run the sign-out tests after upgrading `better-auth`.
 - `ProtectedLayout.tsx` shows a loading state, redirects to `/login` without a session, and otherwise renders `NavBar` and the page. This is for UX only; the server must still protect its data.
 - `AdminRoute.tsx` redirects non-admins to `/`. It must be nested inside `ProtectedLayout`, which handles the loading and signed-out states.
 - `LoginPage.tsx` always goes to `/` after sign-in. `ProtectedLayout` passes the original location in `state.from`, but it isn't used yet.
@@ -157,4 +158,4 @@ Always use the `e2e-test-writer` agent to write, extend, or fix Playwright tests
 - It doesn't change application code. If it reports a bug, tell the user, fix the bug in the main conversation if they want that, then run the tests again.
 - Pass on its actual test results, including failures and anything it left untested.
 
-To only run the existing tests, use `bun run test:e2e` from the repo root; no agent is needed. Setup steps, test database details, and test conventions are in `.claude/agents/e2e-test-writer.md`. Keep them there rather than in this file.
+To only run the existing tests, use `bun run test:e2e` from the repo root; no agent is needed. It can't start while another run or the Playwright UI (`bun run test:e2e:ui`) is open; if that is the user's, ask them to close it instead of stopping it. Setup steps, test database details, and test conventions are in `.claude/agents/e2e-test-writer.md`. Keep them there rather than in this file.

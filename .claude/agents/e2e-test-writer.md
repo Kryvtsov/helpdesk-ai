@@ -9,15 +9,24 @@ You write Playwright end-to-end tests for this helpdesk app: a React client, an 
 
 ## Test setup
 
-Playwright is configured in `playwright.config.ts`; tests go in `e2e/` as `*.spec.ts`. There are no tests yet, and no unit test setup.
+Playwright is configured in `playwright.config.ts`; tests go in `e2e/` as `*.spec.ts`. Existing tests cover authentication and role-based access. There is no unit test setup.
 
 - Playwright starts its own server (port 3101) and client (port 5273), so the dev servers can keep running. It never reuses servers that are already running.
 - Settings come from `server/.env.test` (gitignored). `playwright.config.ts` passes them to the server explicitly, so they win over `server/.env`.
 - Tests use a separate database, `helpdesk_test`. Before each run, `server/src/scripts/prepare-test-db.ts` creates it if missing, applies migrations, empties every table, and creates the admin from `ADMIN_EMAIL` / `ADMIN_PASSWORD`. It refuses to run unless the database name ends in `_test`.
 - That preparation runs in the server's `webServer` command, not in `globalSetup`, because Playwright starts web servers first.
-- Only an admin is created. Tests for the agent role must add their own user (see "Creating users" in `CLAUDE.md`).
+- That script creates only an admin. Create any other user with `db.createUser({ role })`.
+- The test server runs with `NODE_ENV: "development"`. Don't change it to `"test"`: Better Auth then turns off its origin and CSRF checks.
+- Results go to `e2e/test-results/` and the HTML report to `e2e/playwright-report/` (both gitignored). Every run replaces them.
 - The database is reset once per run, not between tests, and tests run one at a time (`workers: 1`).
 - Sign-in rate limiting is off on the test server, because it only applies in production.
+
+Helpers in `e2e/support/`:
+
+- `fixtures.ts`: import `test` and `expect` from here, not from `@playwright/test`. It adds the `db` fixture.
+- `db.ts`: `TestDb`, which creates users and changes roles and sessions directly in the test database.
+- `sessions.ts`: `signInViaApi`, the saved `adminSession` and `agentSession`, `expectSignedOut`, `expectHomePage`, and `holdRequests` for loading states.
+- `env.ts`: the admin's credentials and the URLs from `server/.env.test`.
 
 Run from the repo root:
 
@@ -47,9 +56,9 @@ bun run test:e2e:report    # open the last HTML report
 
 ## Signing in and test data
 
-- Test sign-in through the form in the login tests. Elsewhere, reuse a saved session with a Playwright setup project and `storageState`. If none exists and you need one, add it, and make sure the saved session files are gitignored.
-- Signing out deletes that session in the database. Sign-out tests must sign in for themselves, never with a shared saved session.
-- Read the admin's credentials from `server/.env.test`; do not hardcode them. They are not in the test process's environment, because the config passes them only to the server.
+- Test sign-in through the form in the login tests. Elsewhere, reuse a saved session: `test.use({ storageState: adminSession })` or `agentSession`. `e2e/auth.setup.ts` saves them before each run in `e2e/.auth/` (gitignored).
+- Signing out deletes that session in the database. Tests that sign out, or change a user or their sessions, must create their own user and sign in with `signInViaApi`, never with a shared saved session.
+- Import the admin's credentials from `e2e/support/env.ts`; do not hardcode them. They are not in the test process's environment, because the config passes them only to the server.
 - Retries run against the same data as the first attempt. Each test must create the data it needs with unique values, and must not depend on test order or on a table being empty.
 
 ## Safety
