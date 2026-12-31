@@ -10,5 +10,9 @@
     "dev:server": "bun --cwd server dev",
     "build:client": "bun --cwd client build",
     "build:server": "bun --cwd server build"
+  },
+  "overrides": {
+    "body-parser": "^2.4.0",
+    "proxy-addr": "^2.0.8"
   }
 }

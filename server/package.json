@@ -4,8 +4,8 @@
   "type": "module",
   "scripts": {
     "dev": "bun --hot src/index.ts",
-    "build": "bun build src/index.ts --outdir dist --target bun",
-    "start": "bun run dist/index.js",
+    "build": "NODE_ENV=production bun build src/index.ts --outdir dist --target bun",
+    "start": "NODE_ENV=production bun run dist/index.js",
     "typecheck": "tsc --noEmit",
     "db:generate": "bunx prisma generate",
     "db:migrate": "bunx prisma migrate dev",

@@ -9,11 +9,23 @@ type NavBarProps = {
 export default function NavBar({ user }: NavBarProps) {
   const navigate = useNavigate()
   const [signingOut, setSigningOut] = useState(false)
+  const [signOutError, setSignOutError] = useState(false)
 
   async function handleSignOut() {
     setSigningOut(true)
-    await signOut()
-    navigate('/login', { replace: true })
+    setSignOutError(false)
+    try {
+      const { error } = await signOut()
+      if (!error) {
+        navigate('/login', { replace: true })
+        return
+      }
+    } catch {
+      // Network failure: handled below, like a server error.
+    }
+    // The session is still active, so stay here and let the user retry.
+    setSignOutError(true)
+    setSigningOut(false)
   }
 
   return (
@@ -33,6 +45,11 @@ export default function NavBar({ user }: NavBarProps) {
           )}
         </div>
         <div className="flex items-center gap-4">
+          {signOutError && (
+            <span role="alert" className="text-sm text-destructive">
+              Sign out failed. Please try again.
+            </span>
+          )}
           <span className="text-sm text-muted-foreground" title={user.email}>
             {user.name}
           </span>

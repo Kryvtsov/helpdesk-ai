@@ -2,8 +2,12 @@ import { betterAuth } from "better-auth";
 import { prismaAdapter } from "@better-auth/prisma-adapter";
 import { Role } from "./generated/prisma/client.ts";
 import { prisma } from "./db.ts";
+import { BETTER_AUTH_SECRET, CLIENT_ORIGIN } from "./env.ts";
+
+export const CLIENT_IP_HEADER = "x-client-ip";
 
 export const auth = betterAuth({
+  secret: BETTER_AUTH_SECRET,
   database: prismaAdapter(prisma, { provider: "postgresql" }),
   emailAndPassword: {
     enabled: true,
@@ -19,5 +23,9 @@ export const auth = betterAuth({
       },
     },
   },
-  trustedOrigins: [process.env.CLIENT_ORIGIN ?? "http://localhost:5173"],
+  // On in every environment; the default depends on NODE_ENV being "production".
+  rateLimit: { enabled: true },
+  // Set by index.ts from the connection, so clients can't spoof it.
+  advanced: { ipAddress: { ipAddressHeaders: [CLIENT_IP_HEADER] } },
+  trustedOrigins: [CLIENT_ORIGIN],
 });
