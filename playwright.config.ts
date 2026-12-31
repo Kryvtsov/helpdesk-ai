@@ -37,7 +37,11 @@ export default defineConfig({
     trace: "on-first-retry",
     screenshot: "only-on-failure",
   },
-  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
+  projects: [
+    // Saves signed-in sessions for the other tests; see e2e/support/sessions.ts.
+    { name: "setup", testMatch: /.*\.setup\.ts/ },
+    { name: "chromium", use: { ...devices["Desktop Chrome"] }, dependencies: ["setup"] },
+  ],
   // Never reuse running servers: they might be connected to another database.
   webServer: [
     {
@@ -45,7 +49,8 @@ export default defineConfig({
       // The database is prepared here because web servers start before globalSetup.
       command: "bun src/scripts/prepare-test-db.ts && bun src/index.ts",
       cwd: serverDir,
-      env: { ...testEnv, NODE_ENV: "test" },
+      // Not "test": Better Auth turns off its origin and CSRF checks when NODE_ENV is "test".
+      env: { ...testEnv, NODE_ENV: "development" },
       url: `${serverUrl}/api/health`,
       reuseExistingServer: false,
     },
