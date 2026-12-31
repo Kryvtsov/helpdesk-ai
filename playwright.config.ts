@@ -26,12 +26,13 @@ const isCI = !!process.env.CI;
 
 export default defineConfig({
   testDir: "./e2e",
+  outputDir: "./e2e/test-results",
   // All tests share one database, so run them one at a time.
   fullyParallel: false,
   workers: 1,
   forbidOnly: isCI,
   retries: isCI ? 2 : 0,
-  reporter: [["list"], ["html", { open: "never" }]],
+  reporter: [["list"], ["html", { open: "never", outputFolder: "e2e/playwright-report" }]],
   use: {
     baseURL: clientUrl,
     trace: "on-first-retry",
